@@ -128,6 +128,7 @@ h1, h2, h3, p, figure, dl, dd, blockquote { margin: 0; }
 .card-link { display: block; height: 100%; text-decoration: none; }
 .card-image { position: relative; overflow: hidden; background: #2b211b; }
 .card-image img { aspect-ratio: 1.63; object-fit: cover; transition: transform .45s cubic-bezier(.2,.7,.3,1); }
+.card-image img.article-poster { object-fit: contain; }
 .card-link:hover .card-image img { transform: scale(1.05); }
 .card-link:hover h3 { color: var(--red-ink); }
 .score { position: absolute; bottom: 0; left: 0; background: var(--red); color: white; padding: .33rem .56rem .44rem; min-width: 51px; text-align: center; font: 600 1.44rem/1 var(--heading); font-variant-numeric: tabular-nums; }
@@ -137,7 +138,6 @@ h1, h2, h3, p, figure, dl, dd, blockquote { margin: 0; }
 .card-copy h3 { font: 600 clamp(1.48rem, 2.3vw, 2.16rem)/1.15 var(--heading); margin: .35rem 0; letter-spacing: -.018em; transition: color .18s; }
 .card-copy p { font-size: .95rem; line-height: 1.5; color: var(--muted); }
 .empty-state { padding: 1.5rem; background: var(--light); color: var(--muted); }
-.catalog-note { margin-top: 1.25rem; }
 
 .guest-section { background: var(--light); padding: clamp(2.25rem, 4.5vw, 4rem) 0; }
 .guest-section .section-title { padding-top: 0; border-top: 0; margin-bottom: .48rem; align-items: center; }
@@ -195,19 +195,25 @@ h1, h2, h3, p, figure, dl, dd, blockquote { margin: 0; }
 .article-score strong { color: var(--red-ink); }
 .article-image { max-width: 980px; margin: auto; }
 .article-image img { width: 100%; max-height: 530px; aspect-ratio: 1.85; object-fit: cover; }
+.article-image img.article-poster { max-height: none; aspect-ratio: 3 / 2; }
 .article-image figcaption { margin-top: .35rem; font-size: .8rem; color: var(--muted); }
 .prose { font-size: 1.07rem; line-height: 1.65; }
 .article-prose { max-width: 680px; margin: 1.8rem auto 3rem; }
-.prose h2, .method-box h2 { font: 600 clamp(1.55rem, 2.75vw, 2.2rem)/1.15 var(--heading); margin: 1.45rem 0 .55rem; }
+.prose h2 { font: 600 clamp(1.55rem, 2.75vw, 2.2rem)/1.15 var(--heading); margin: 1.45rem 0 .55rem; }
+.prose h3 { font: 600 clamp(1.2rem, 2vw, 1.55rem)/1.2 var(--heading); margin: 1.1rem 0 .45rem; }
 .prose p + p { margin-top: .85rem; }
+.prose ol { margin: .55rem 0; padding-inline-start: 1.5rem; }
+.prose ol li + li { margin-top: .65rem; }
+.prose table { width: 100%; table-layout: fixed; margin: .65rem 0 .85rem; border-collapse: collapse; }
+.prose th, .prose td { padding: .5rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.prose th { background: var(--light); }
 .prose a:not(.button) { color: var(--red-ink); text-underline-offset: .2em; }
 .editor-note { background: var(--light); border-left: 3px solid var(--red); padding: .75rem 1rem; color: var(--muted); font-size: .95rem; }
-.about-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .7fr); gap: clamp(1.5rem, 6vw, 5rem); align-items: start; }
-.about-layout h2:first-child { margin-top: 0; }
-.method-box { background: var(--light); border-top: 3px solid var(--red); padding: 1.2rem 1.4rem; }
-.method-box dl { margin-bottom: 1.1rem; }
-.method-box dl div { display: flex; justify-content: space-between; gap: .8rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
-.method-box dd { font-weight: 700; color: var(--red-ink); }
+.about-layout { display: grid; grid-template: "copy poster" / minmax(0, 1fr) minmax(260px, .7fr); gap: clamp(1.5rem, 6vw, 5rem); align-items: start; }
+.about-copy { grid-area: copy; }
+.about-copy h2:first-child { margin-top: 0; }
+.about-poster { grid-area: poster; }
+.about-poster img { width: 100%; height: auto; }
 
 .dialog { width: min(92vw, 540px); max-height: 88vh; overflow: auto; margin: auto; padding: 1.3rem; background: #fff; color: var(--ink); border: 0; border-top: 4px solid var(--red); }
 .dialog::backdrop { background: #161319b8; }
@@ -279,7 +285,7 @@ h1, h2, h3, p, figure, dl, dd, blockquote { margin: 0; }
   .about-band-inner .button { margin-top: .8rem; }
   .footer-body { grid-template-columns: 1fr 1fr; gap: 1.4rem; }
   .footer-contact { grid-column: 1 / -1; }
-  .about-layout { grid-template-columns: minmax(0, 1fr); }
+  .about-layout { grid-template: "poster" "copy" / minmax(0, 1fr); }
 }
 @media (max-width: 420px) {
   .masthead h1 { max-width: 12em; text-wrap: initial; }

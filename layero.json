@@ -1,0 +1,10 @@
+{
+  "framework": "generic",
+  "runtime": "node_web",
+  "buildCommand": "npm run build:server",
+  "startCommand": "node src/server.mjs",
+  "env": {
+    "HOST": "0.0.0.0",
+    "TRUST_LAYERO_PROXY": "1"
+  }
+}

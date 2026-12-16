@@ -1,13 +1,16 @@
 import { createServer } from 'node:http';
-import { appendFile, mkdir, readFile, stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createFeedbackMailer, isMailbox } from './feedback-mail.mjs';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
-const inbox = new URL('../var/feedback.jsonl', import.meta.url);
 const port = Number(process.env.PORT ?? 4173);
 const host = process.env.HOST ?? '127.0.0.1';
+const siteOrigin = URL.parse(process.env.SITE_URL ?? '')?.origin;
+const trustLayeroProxy = process.env.TRUST_LAYERO_PROXY === '1';
+const sendFeedback = createFeedbackMailer(process.env);
 const mime = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
@@ -17,7 +20,6 @@ const mime = {
 };
 const limits = new Map();
 const windowMs = 10 * 60 * 1000;
-let writes = Promise.resolve();
 
 function send(response, status, contentType, body, head = false) {
   response.writeHead(status, {
@@ -33,13 +35,14 @@ function json(response, status, result) {
   return send(response, status, 'application/json; charset=utf-8', JSON.stringify(result));
 }
 
-async function saveFeedback(request, response) {
+async function handleFeedback(request, response) {
   if (request.method !== 'POST') {
     response.setHeader('Allow', 'POST');
     return json(response, 405, { error: 'method' });
   }
   const origin = request.headers.origin;
-  if (origin && URL.parse(origin)?.host !== request.headers.host) {
+  const source = origin && URL.parse(origin);
+  if (origin && (!source || (source.host !== request.headers.host && source.origin !== siteOrigin))) {
     return json(response, 403, { error: 'origin' });
   }
   const contentType = request.headers['content-type']?.split(';')[0];
@@ -62,29 +65,33 @@ async function saveFeedback(request, response) {
   const name = clean('name');
   const email = clean('email');
   const message = clean('message');
-  if (!name || name.length > 100 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)
+  if (!name || name.length > 100 || !isMailbox(email)
     || email.length > 200 || message.length < 10 || message.length > 3000) {
     return json(response, 400, { error: 'fields' });
   }
   if (clean('website')) return json(response, 201, { received: true });
+  if (!sendFeedback) return json(response, 503, { error: 'mail_unavailable' });
 
   const now = Date.now();
   for (const [address, entry] of limits) {
     if (now >= entry.expires) limits.delete(address);
   }
-  const address = request.socket.remoteAddress;
+  const realIp = request.headers['x-real-ip'];
+  const address = trustLayeroProxy && typeof realIp === 'string' && isIP(realIp)
+    ? realIp : request.socket.remoteAddress;
   const entry = limits.get(address) ?? { count: 0, expires: now + windowMs };
   if (entry.count >= 5) return json(response, 429, { error: 'rate' });
   entry.count++;
   limits.set(address, entry);
 
-  const record = JSON.stringify({ id: randomUUID(), receivedAt: new Date().toISOString(), name, email, message }) + '\n';
-  const write = writes.then(async () => {
-    await mkdir(new URL('./', inbox), { recursive: true, mode: 0o700 });
-    await appendFile(inbox, record, { encoding: 'utf8', mode: 0o600 });
-  });
-  writes = write.catch(() => {});
-  await write;
+  try {
+    await sendFeedback({ name, email, message });
+  } catch (error) {
+    const code = typeof error.code === 'string' && /^[A-Z0-9_]{1,30}$/.test(error.code) ? ` ${error.code}` : '';
+    const responseCode = Number.isInteger(error.responseCode) ? ` (SMTP ${error.responseCode})` : '';
+    console.error(`Feedback email delivery failed${code}${responseCode}.`);
+    return json(response, 502, { error: 'mail_delivery' });
+  }
   return json(response, 201, { received: true });
 }
 
@@ -92,7 +99,7 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, 'http://localhost');
     if (url.pathname === '/api/feedback') {
-      await saveFeedback(request, response);
+      await handleFeedback(request, response);
       return;
     }
     const head = request.method === 'HEAD';
@@ -116,15 +123,22 @@ const server = createServer(async (request, response) => {
       return;
     }
     try {
-      if ((await stat(file)).isDirectory()) {
+      const requested = await stat(file);
+      if (requested.isDirectory()) {
         if (!pathname.endsWith('/')) {
           response.writeHead(308, { Location: url.pathname + '/' + url.search }).end();
           return;
         }
         file = path.join(file, 'index.html');
+      } else if (path.basename(file) === 'index.html') {
+        const directory = path.dirname(relative);
+        const canonicalPath = directory === '.' ? '/' : `/${directory.split(path.sep).map(encodeURIComponent).join('/')}/`;
+        response.writeHead(308, { Location: canonicalPath + url.search }).end();
+        return;
       }
       const contentType = mime[path.extname(file)] ?? 'application/octet-stream';
-      send(response, 200, contentType, await readFile(file), head);
+      const status = file === path.join(root, '404.html') ? 404 : 200;
+      send(response, status, contentType, await readFile(file), head);
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
       send(response, 404, mime['.html'], await readFile(path.join(root, '404.html')), head);

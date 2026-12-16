@@ -221,9 +221,13 @@ feedback?.addEventListener('submit', async (event) => {
       status.textContent = 'Проверьте почту и длину сообщения.';
       return;
     }
+    if (response.status === 503) {
+      status.textContent = 'Форма временно недоступна. Попробуйте позже.';
+      return;
+    }
     if (!response.ok) throw new Error('Unable to send feedback');
     feedback.reset();
-    status.textContent = 'Спасибо! Сообщение получено.';
+    status.textContent = 'Спасибо! Сообщение отправлено.';
   } catch {
     status.textContent = 'Отправить сообщение не удалось. Попробуйте позже.';
   } finally {

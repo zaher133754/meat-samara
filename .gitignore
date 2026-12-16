@@ -1,5 +1,6 @@
 node_modules/
 .env
 .env.*
+/ключ для почты.txt
 var/
 *.tmp

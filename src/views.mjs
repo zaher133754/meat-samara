@@ -23,7 +23,7 @@ const icon = (name) => {
 };
 const articleUrl = ({ type, slug }) => `/${articleRoutes[type]}/${slug}/`;
 const label = (item) => item.label ?? categories[item.category];
-const picture = (item, attrs = '') => `<img src="/assets/${e(item.image)}" alt="${e(item.alt)}" ${attrs}>`;
+const picture = (item, attrs = '') => `<img src="/assets/${e(item.image)}" alt="${e(item.alt)}"${item.poster ? ' class="article-poster"' : ''} ${attrs}>`;
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const displayDate = (date) => `<time datetime="${e(date)}">${dateFormat.format(new Date(date))}</time>`;
 const scoreText = (score) => score.toFixed(1).replace('.', ',');
@@ -55,7 +55,10 @@ function footer(route) {
       <div class="footer-body">
         <div>${brand()}<p>${slogan}.</p></div>
         <nav class="footer-nav" aria-label="Разделы сайта">${navLinks(route)}</nav>
-        <div class="footer-contact"><h2>Есть что рассказать?</h2><p>Предложите место для обзора или напишите о сотрудничестве.</p><button class="button button-light" type="button" data-open-contact>Связаться с редакцией ${icon('mail')}</button></div>
+        <div class="footer-contact">
+          <h2>Есть что рассказать и что спросить?</h2>
+          <button class="button button-light" type="button" data-open-contact>Связаться с редакцией ${icon('mail')}</button>
+        </div>
       </div>
       <p class="footer-bottom">© Мясное Самарское Медиа</p>
     </div>
@@ -71,8 +74,9 @@ function dialogs(settings) {
   <dialog class="dialog" id="contact-dialog" aria-labelledby="contact-title">
     <div class="dialog-top"><h2 id="contact-title">Написать в редакцию</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть">${icon('close')}</button></div>
     ${settings.preview ? '<p>Здесь открыт предварительный просмотр. Отправка через форму доступна в серверной версии сайта.</p>' : ''}
+    ${settings.staticSite && !settings.preview && !settings.email ? '<p>На этой версии сайта отправка сообщений недоступна.</p>' : ''}
     ${settings.email ? `<p><a class="text-link" href="mailto:${e(settings.email)}">${e(settings.email)}</a></p>` : ''}
-    ${settings.preview ? '' : `<form class="contact-form" data-feedback method="post" action="/api/feedback">
+    ${settings.staticSite ? '' : `<form class="contact-form" data-feedback method="post" action="/api/feedback">
       <label>Имя<input name="name" autocomplete="name" maxlength="100" required autofocus></label>
       <label>Электронная почта<input type="email" name="email" autocomplete="email" maxlength="200" required></label>
       <label>Сообщение<textarea name="message" rows="5" minlength="10" maxlength="3000" required></textarea></label>
@@ -89,19 +93,47 @@ function dialogs(settings) {
   </dialog>`;
 }
 
-export function page({ route, settings, title, description = slogan, image, noindex, article }, body) {
-  const pageTitle = title ? `${title} — ${siteName}` : siteName;
-  const indexable = !noindex && settings.origin && !settings.preview;
-  const canonical = indexable ? settings.origin + route : '';
-  const structured = canonical && article ? {
-    '@context': 'https://schema.org', '@type': 'Article', headline: article.title,
-    description: article.summary, datePublished: article.date, image: `${settings.origin}/assets/${article.image}`,
-    author: { '@type': 'Organization', name: siteName }, mainEntityOfPage: canonical,
-    ...(article.updateDate ? { dateModified: article.updateDate } : {})
-  } : null;
+function structuredData(origin, canonical, article, image) {
+  const organization = { '@type': 'Organization', '@id': `${origin}/#organization`, name: siteName, url: `${origin}/` };
+  if (canonical === `${origin}/`) {
+    return {
+      '@context': 'https://schema.org',
+      '@graph': [organization, { '@type': 'WebSite', '@id': `${origin}/#website`, url: canonical,
+        name: siteName, inLanguage: 'ru-RU', publisher: { '@id': organization['@id'] } }]
+    };
+  }
+  if (!article) return null;
+  const [section, sectionName] = sections.find(([href]) => href === `/${articleRoutes[article.type]}/`);
+  const breadcrumb = [
+    ['Главная', `${origin}/`], [sectionName, origin + section], [article.title, canonical]
+  ];
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': article.type === 'news' ? 'NewsArticle' : 'Article',
+        '@id': `${canonical}#article`,
+        headline: article.title, description: article.summary, datePublished: article.date,
+        ...(article.updateDate ? { dateModified: article.updateDate } : {}),
+        author: organization, publisher: { '@id': organization['@id'] },
+        image, inLanguage: 'ru-RU', mainEntityOfPage: canonical
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumb.map(([name, item], index) => ({ '@type': 'ListItem', position: index + 1, name, item }))
+      }
+    ]
+  };
+}
+
+export function page({ route, settings, title, description = slogan, cover, noindex, article }, body) {
+  const pageTitle = title ? `${title} — ${siteName}` : `${siteName} — рецепты на углях и обзоры заведений Самары`;
+  const canonical = !noindex && settings.indexable ? settings.origin + route : '';
+  const image = canonical ? `${settings.origin}/assets/${encodeURIComponent(cover.image)}` : '';
+  const structured = canonical ? structuredData(settings.origin, canonical, article, image) : null;
 
   return `<!doctype html>
-<html lang="ru">
+<html lang="ru" prefix="og: https://ogp.me/ns#">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -110,11 +142,14 @@ export function page({ route, settings, title, description = slogan, image, noin
   <meta name="description" content="${e(description)}">
   ${canonical ? `<link rel="canonical" href="${e(canonical)}">` : '<meta name="robots" content="noindex,follow">'}
   <meta property="og:type" content="${article ? 'article' : 'website'}">
+  <meta property="og:site_name" content="${e(siteName)}">
   <meta property="og:locale" content="ru_RU">
   <meta property="og:title" content="${e(pageTitle)}">
   <meta property="og:description" content="${e(description)}">
-  ${canonical ? `<meta property="og:url" content="${e(canonical)}">` : ''}
-  ${image && settings.origin ? `<meta property="og:image" content="${e(settings.origin)}/assets/${e(image)}">` : ''}
+  ${canonical ? `<meta property="og:url" content="${e(canonical)}">
+  <meta property="og:image" content="${e(image)}">
+  <meta property="og:image:alt" content="${e(cover.alt)}">
+  <meta name="twitter:card" content="summary_large_image">` : ''}
   ${structured ? `<script type="application/ld+json">${JSON.stringify(structured).replaceAll('<', '\\u003c')}</script>` : ''}
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/site.css">
@@ -209,7 +244,7 @@ function galleryGrid(items) {
   </button>`).join('')}</div>`;
 }
 
-export function home({ featured, sidebar, reviews, guestReviews, gallery }) {
+export function home({ featured, sidebar, reviews, guestReviews, gallery, aboutContent }) {
   return `<div class="wrap">
     <section class="masthead" aria-labelledby="masthead-title">
       <div class="masthead-geography">${icon('pin')}<span>Самара</span></div>
@@ -229,7 +264,7 @@ export function home({ featured, sidebar, reviews, guestReviews, gallery }) {
     <p class="photo-note">Иллюстрации к материалам</p>
   </section>
   <section class="about-band">
-    <div class="wrap about-band-inner"><h2>О проекте</h2><p>Пишем о мясе и людях, которые готовят его в Самаре. Собираем впечатления гостей, разбираем блюда и объясняем, откуда берутся оценки.</p><a class="button button-outline" href="/o-proekte/">Больше о проекте</a></div>
+    <div class="wrap about-band-inner"><h2>О проекте</h2><p>${e(aboutContent.summary)}</p><a class="button button-outline" href="/o-proekte/">Больше о проекте</a></div>
   </section>`;
 }
 
@@ -241,7 +276,6 @@ export function catalog(reviews) {
   return `<div class="wrap subpage">
     ${subheading('Обзоры заведений', 'Мясные кафе, рестораны и гриль-бары Самары.')}
     ${catalogBlock(reviews)}
-    <p class="catalog-note"><a class="text-link" href="/novosti/metodika/">Как оцениваем заведения</a></p>
   </div>`;
 }
 
@@ -257,23 +291,25 @@ export function galleryPage(items) {
   </div>`;
 }
 
-export function about() {
+function renderSections(items) {
+  return items.map(({ heading, level, text, steps, table }) => {
+    const tag = level === 3 ? 'h3' : 'h2';
+    const title = heading ? `<${tag}>${e(heading)}</${tag}>` : '';
+    if (table) {
+      const headings = table.headers.map((header) => `<th scope="col">${e(header)}</th>`).join('');
+      const rows = table.rows.map((row) => `<tr>${row.map((cell) => `<td>${e(cell)}</td>`).join('')}</tr>`).join('');
+      return title + `<table><thead><tr>${headings}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    if (steps) return title + `<ol>${steps.map((step) => `<li>${e(step)}</li>`).join('')}</ol>`;
+    return title + `<p>${e(text)}</p>`;
+  }).join('');
+}
+
+export function about(content) {
   return `<div class="wrap subpage">${subheading('О проекте', slogan)}
     <div class="about-layout">
-      <div class="prose">
-        <h2>Мясная гастрономия Самары</h2>
-        <p>Рассказываем, где готовят стейки, шашлык, бургеры и барбекю. Разбираем, что заказывать, на что смотреть в меню и как одна и та же техника даёт разный результат в разных руках.</p>
-        <h2>Откуда берём информацию</h2>
-        <p>Обзоры по отзывам могут готовиться с помощью ИИ. В таких материалах указываем площадку, период и число изученных отзывов. Редакционные оценки выставляем после дегустации по опубликованным критериям. Партнёрские материалы отмечаем в карточке и на странице публикации.</p>
-        <p>В стартовой версии примеры обзоров и отзывов помечены. Фото служат иллюстрациями к материалам.</p>
-      </div>
-      <aside class="method-box"><h2>Как ставим оценки</h2><dl>
-        <div><dt>Вкус и качество мяса</dt><dd>4</dd></div>
-        <div><dt>Техника приготовления</dt><dd>2</dd></div>
-        <div><dt>Стабильность</dt><dd>2</dd></div>
-        <div><dt>Цена и размер порции</dt><dd>1</dd></div>
-        <div><dt>Обслуживание</dt><dd>1</dd></div>
-      </dl><a class="text-link" href="/novosti/metodika/">Читать методику</a></aside>
+      <figure class="about-poster">${picture(content, 'fetchpriority="high" width="1536" height="1024"')}</figure>
+      <div class="prose about-copy">${renderSections(content.sections)}</div>
     </div>
   </div>`;
 }
@@ -296,10 +332,9 @@ export function articlePage(item, related) {
     <div class="prose article-prose">
       ${item.demo ? '<p class="editor-note">Это пример карточки. Название, описание и оценка приведены для демонстрации.</p>' : ''}
       ${item.mapsAnalysis ? `<p class="editor-note">Обзор по отзывам. Изучено отзывов: ${item.reviewCount}. Период: ${e(item.reviewPeriod)}.${item.aiAssisted ? ' Материал подготовлен с помощью ИИ.' : ''}</p>` : ''}
-      ${item.sections.map(({ heading, text }) => `${heading ? `<h2>${e(heading)}</h2>` : ''}<p>${e(text)}</p>`).join('')}
+      ${renderSections(item.sections)}
       ${sourceLinks.length ? `<h2>Источники</h2><ul>${sourceLinks.map(({ title, url }) => `<li><a href="${e(url)}" rel="noopener noreferrer">${e(title)}</a></li>`).join('')}</ul>` : ''}
       ${item.venueUrl ? `<p><a class="button button-outline" href="${e(item.venueUrl)}" rel="${item.sponsored ? 'sponsored ' : ''}noopener noreferrer">Сайт заведения</a></p>` : ''}
-      ${item.type === 'review' && item.score != null ? '<p><a class="text-link" href="/novosti/metodika/">Методика оценки</a></p>' : ''}
     </div>
   </article>
   ${related.length ? `<section class="wrap section related-section">${titleRow('Другие материалы')}<div class="card-grid">${related.map((other, index) => card(other, index)).join('')}</div></section>` : ''}`;
