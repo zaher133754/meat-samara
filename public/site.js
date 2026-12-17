@@ -198,9 +198,30 @@ photoDialog.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowRight') showPhoto(activePhoto + 1);
 });
 
+const metrikaCounter = Number(document.documentElement.dataset.metrikaCounter);
+function reportGoal(goal) {
+  if (metrikaCounter && typeof window.ym === 'function') window.ym(metrikaCounter, 'reachGoal', goal);
+}
+
+const articleText = document.querySelector('[data-article-text]');
+if (articleText && metrikaCounter) {
+  reportGoal('article_view');
+  const trackReading = () => {
+    const { top, height } = articleText.getBoundingClientRect();
+    if (height && top + height * 0.75 <= window.innerHeight) {
+      window.removeEventListener('scroll', trackReading);
+      reportGoal('article_scroll_75');
+    }
+  };
+  window.addEventListener('scroll', trackReading, { passive: true });
+}
+
 const contactDialog = document.getElementById('contact-dialog');
 const feedback = contactDialog.querySelector('[data-feedback]');
-document.querySelector('[data-open-contact]').addEventListener('click', () => contactDialog.showModal());
+document.querySelector('[data-open-contact]').addEventListener('click', () => {
+  contactDialog.showModal();
+  if (feedback) reportGoal('editorial_contact_open');
+});
 feedback?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const status = feedback.querySelector('[data-feedback-status]');
@@ -226,6 +247,7 @@ feedback?.addEventListener('submit', async (event) => {
       return;
     }
     if (!response.ok) throw new Error('Unable to send feedback');
+    if (!feedback.elements.namedItem('website').value) reportGoal('editorial_contact_sent');
     feedback.reset();
     status.textContent = 'Спасибо! Сообщение отправлено.';
   } catch {

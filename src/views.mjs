@@ -103,6 +103,9 @@ function structuredData(origin, canonical, article, image) {
     };
   }
   if (!article) return null;
+  const articleBody = article.sections.flatMap(({ heading, text, steps, table }) => [
+    heading, text, ...(steps ?? []), ...(table ? [...table.headers, ...table.rows.flat()] : [])
+  ]).filter(Boolean).join('\n');
   const [section, sectionName] = sections.find(([href]) => href === `/${articleRoutes[article.type]}/`);
   const breadcrumb = [
     ['Главная', `${origin}/`], [sectionName, origin + section], [article.title, canonical]
@@ -114,6 +117,7 @@ function structuredData(origin, canonical, article, image) {
         '@type': article.type === 'news' ? 'NewsArticle' : 'Article',
         '@id': `${canonical}#article`,
         headline: article.title, description: article.summary, datePublished: article.date,
+        identifier: canonical, articleSection: sectionName, articleBody,
         ...(article.updateDate ? { dateModified: article.updateDate } : {}),
         author: organization, publisher: { '@id': organization['@id'] },
         image, inLanguage: 'ru-RU', mainEntityOfPage: canonical
@@ -126,14 +130,29 @@ function structuredData(origin, canonical, article, image) {
   };
 }
 
+function metrikaTag(counter) {
+  return `<script>
+    if (location.origin === 'https://meatsamara.ru') {
+      window.ym = window.ym || function () { (window.ym.a = window.ym.a || []).push(arguments); };
+      window.ym.l = Date.now();
+      const tag = document.createElement('script');
+      tag.async = true;
+      tag.src = 'https://mc.yandex.ru/metrika/tag.js?id=${counter}';
+      document.head.append(tag);
+      window.ym(${counter}, 'init', { accurateTrackBounce: true, trackLinks: true });
+    }
+  </script>`;
+}
+
 export function page({ route, settings, title, description = slogan, cover, noindex, article }, body) {
   const pageTitle = title ? `${title} — ${siteName}` : `${siteName} — рецепты на углях и обзоры заведений Самары`;
   const canonical = !noindex && settings.indexable ? settings.origin + route : '';
   const image = canonical ? `${settings.origin}/assets/${encodeURIComponent(cover.image)}` : '';
   const structured = canonical ? structuredData(settings.origin, canonical, article, image) : null;
+  const metrika = canonical && settings.origin === 'https://meatsamara.ru' ? 115165483 : null;
 
   return `<!doctype html>
-<html lang="ru" prefix="og: https://ogp.me/ns#">
+<html lang="ru" prefix="og: https://ogp.me/ns#"${metrika ? ` data-metrika-counter="${metrika}"` : ''}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -153,6 +172,7 @@ export function page({ route, settings, title, description = slogan, cover, noin
   ${structured ? `<script type="application/ld+json">${JSON.stringify(structured).replaceAll('<', '\\u003c')}</script>` : ''}
   <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/site.css">
+  ${metrika ? metrikaTag(metrika) : ''}
   <script src="/site.js" defer></script>
 </head>
 <body>
@@ -332,7 +352,7 @@ export function articlePage(item, related) {
     <div class="prose article-prose">
       ${item.demo ? '<p class="editor-note">Это пример карточки. Название, описание и оценка приведены для демонстрации.</p>' : ''}
       ${item.mapsAnalysis ? `<p class="editor-note">Обзор по отзывам. Изучено отзывов: ${item.reviewCount}. Период: ${e(item.reviewPeriod)}.${item.aiAssisted ? ' Материал подготовлен с помощью ИИ.' : ''}</p>` : ''}
-      ${renderSections(item.sections)}
+      <div data-article-text>${renderSections(item.sections)}</div>
       ${sourceLinks.length ? `<h2>Источники</h2><ul>${sourceLinks.map(({ title, url }) => `<li><a href="${e(url)}" rel="noopener noreferrer">${e(title)}</a></li>`).join('')}</ul>` : ''}
       ${item.venueUrl ? `<p><a class="button button-outline" href="${e(item.venueUrl)}" rel="${item.sponsored ? 'sponsored ' : ''}noopener noreferrer">Сайт заведения</a></p>` : ''}
     </div>
