@@ -93,4 +93,8 @@ npm run build:deploy
 
 Команда `build:deploy` проверяет canonical, sitemap, ссылки, метаданные и разметку статей. Обычная локальная сборка без `SITE_URL` и сборка с `--preview` закрыты от индексации. В статической версии в окне связи показывается почта редакции, если задан `CONTACT_EMAIL`. Для отправки через форму используйте серверную сборку.
 
+## IndexNow
+
+При публикации изменений в `content/site.json` GitHub Actions ожидает их появления на публичном сайте и отправляет адреса изменённых статей в IndexNow. Результат обработки виден в [Bing Webmaster Tools](https://www.bing.com/webmasters/indexnow?siteUrl=https://meatsamara.ru/). Для разовой отправки всех публичных страниц можно запустить задачу Notify IndexNow вручную в GitHub Actions. Файл `public/indexnow-key.txt` подтверждает владение сайтом и публикуется в его корне.
+
 Шрифты Oswald и Golos Text поставляются с лицензиями OFL в `public/assets/`. В галерее собраны постеры к опубликованным материалам.
